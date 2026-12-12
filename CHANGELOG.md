@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1
+
+- Support Minecraft Java 26.4 using the existing 26.3 adapter. Verify all three toast frames and removal packets against both server versions.
+
 ## 2.0
 
 - Align the Maven artifact version with the Spigot release.
