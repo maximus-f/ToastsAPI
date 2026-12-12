@@ -169,13 +169,17 @@ public class PackagingIT {
                 assertSame(loader, adapter.getClassLoader());
             }
             currentVersion[0] = "26.4";
+            assertEquals(true, api.getMethod("isSupported").invoke(null));
+            assertEquals(prefix + "nms.v26_3_R1.MinecraftKeyWrapper_v26_3_R1",
+                    ((Class<?>) reflection.getMethod("getWrapperClass", Class.class).invoke(null, key)).getName());
+            currentVersion[0] = "26.5";
             assertEquals(false, api.getMethod("isSupported").invoke(null));
             try {
                 reflection.getMethod("getWrapperClass", Class.class).invoke(null, key);
                 fail("An unsupported version must fail explicitly");
             } catch (java.lang.reflect.InvocationTargetException e) {
                 assertTrue(e.getCause() instanceof UnsupportedOperationException);
-                assertTrue(e.getCause().getMessage().contains("26.4"));
+                assertTrue(e.getCause().getMessage().contains("26.5"));
             }
         }
     }
