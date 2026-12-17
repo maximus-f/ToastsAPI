@@ -1,26 +1,118 @@
 # ToastsAPI
 
-A small Minecraft toast notification library extracted from [UltimateAdvancementAPI](https://github.com/frengor/UltimateAdvancementAPI). Shade it into a Bukkit/Spigot plugin to display a toast with an item icon, title, and task/goal/challenge frame. It does not require the UAA plugin, a database, or an advancement progression system.
+Send Minecraft toast notifications from your Bukkit or Spigot plugin. Choose an item icon, a title, and a **TASK**, **GOAL**, or **CHALLENGE** frame. The library supports [Minecraft 1.15 through 26.4](#supported-releases) and ships inside your plugin.
 
-The public Java package is `com.frengor.toastapi`. This branch builds `io.github.maximus-f:toastapi:2.1`. See [Maven Central](https://central.sonatype.com/artifact/io.github.maximus-f/toastapi) for published versions.
+## Embed the library
 
-## Artifacts
+### Maven dependency
 
-| Module | Output | Purpose |
-| --- | --- | --- |
-| `ToastAPI` | `ToastAPI/target/toastapi-2.1.jar` | Shadeable library with all supported adapters. No `plugin.yml`, commands, or plugin entry point. |
-| `TestPlugin` | `TestPlugin/target/toastapi-test-plugin-2.1.jar` | Standalone `/toast` test plugin that embeds and relocates the library. |
-| `NMS` | Internal adapter and distribution jars | Build inputs; do not install these in a server's plugins folder. |
+Add this to `<dependencies>` in your plugin’s `pom.xml`. Version 2.1 is on [Maven Central](https://central.sonatype.com/artifact/io.github.maximus-f/toastapi/2.1), so no extra repository is needed.
 
-The library JAR is approximately **325 KiB** with all 24 adapters and the shaded bStats client. Its contents are the public toast API, shared runtime helpers, version adapters, its own Maven metadata and manifest, and the `LICENSE`, `LGPL`, and `NOTICE` files. The `/toast` command and `JavaPlugin` entry point belong only to `TestPlugin`.
+```xml
+<dependency>
+    <groupId>io.github.maximus-f</groupId>
+    <artifactId>toastapi</artifactId>
+    <version>2.1</version>
+</dependency>
+```
 
-Packaging removes internal adapter Maven metadata and redundant ZIP directory entries, then compresses the final library and test-plugin JARs at level 9. This runs automatically during `package`, including IntelliJ's **Build JARs** configuration. Adapter classes are retained explicitly; do not enable Shade's `minimizeJar`, because adapters load through reflection. Packaging tests enforce a 328 KiB library budget and check all 24 adapters and the required resources.
+### Shade and relocate ToastAPI
 
-Unused prepared-advancement wrappers, reset-all-advancements packets, and internal parent/display accessors have been removed. Code that directly used the internal `com.frengor.toastapi.nms` wrappers may need updating. The library bundles bStats 3.2.1 under `com.frengor.toastapi.internal.bstats`. The test plugin initializes the reporter on enable.
+Add the following plugin under `<build><plugins>`. Replace `com.example.quests.libs.toastapi` with a package inside your plugin. Keep your Bukkit or Paper API dependency in `provided` scope.
+
+<details>
+<summary><strong>Show Maven Shade configuration</strong></summary>
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-shade-plugin</artifactId>
+    <version>3.6.2</version>
+    <executions>
+        <execution>
+            <phase>package</phase>
+            <goals><goal>shade</goal></goals>
+        </execution>
+    </executions>
+    <configuration>
+        <createDependencyReducedPom>false</createDependencyReducedPom>
+        <!-- Adapters are loaded reflectively; minimization can remove them. -->
+        <minimizeJar>false</minimizeJar>
+        <artifactSet>
+            <includes><include>io.github.maximus-f:toastapi</include></includes>
+        </artifactSet>
+        <relocations>
+            <relocation>
+                <pattern>com.frengor.toastapi</pattern>
+                <shadedPattern>com.example.quests.libs.toastapi</shadedPattern>
+            </relocation>
+        </relocations>
+    </configuration>
+</plugin>
+```
+
+</details>
+
+If you already use Maven Shade, merge the relocation into your existing configuration. Include `io.github.maximus-f:toastapi` alongside any other libraries in your `artifactSet`. **Keep `minimizeJar` disabled** because ToastAPI loads adapters through reflection.
+
+Your users only need your plugin JAR. Leave ToastAPI out of `depend` in `plugin.yml`.
+
+### Java usage
+
+Call `ToastAPI.initialize(this)` once in your plugin’s `onEnable()` to start [shared metrics](#metrics). Call `sendQuestToast(player)` on the server thread when a player finishes a quest.
+
+```java
+package com.example.quests;
+
+import com.frengor.toastapi.AdvancementFrameType;
+import com.frengor.toastapi.ToastAPI;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public class QuestPlugin extends JavaPlugin {
+    @Override
+    public void onEnable() {
+        ToastAPI.initialize(this);
+    }
+
+    public void sendQuestToast(Player player) {
+        if (ToastAPI.isSupported()) {
+            ToastAPI.displayCustomToast(
+                player,
+                new ItemStack(Material.DIAMOND),
+                "Quest complete!",
+                AdvancementFrameType.GOAL
+            );
+        }
+    }
+}
+```
+
+Use a non-air `ItemStack` for the icon. Custom item metadata is preserved. The Java imports use `com.frengor.toastapi` even though the Maven group is `io.github.maximus-f`.
+
+`isSupported()` checks whether the library includes an adapter for the server release. Calling `displayCustomToast` on an unsupported release throws `UnsupportedOperationException`. A server fork can still differ from the expected implementation.
+
+[Try the demo](#test-plugin) · [Supported releases](#supported-releases) · [Build from source](#build) · [Server tests](#automated-server-and-bot-tests) · [Changelog](CHANGELOG.md)
+
+## Test plugin
+
+To try the notifications in game, download the [standalone demo from SpigotMC](https://www.spigotmc.org/resources/toastapi.125938/) or [build it locally](#build). Copy the demo JAR (`TestPlugin/target/toastapi-test-plugin-2.1.jar` for a local build) into your server’s `plugins/` folder and restart the server.
+
+Run these commands as a player with `toastapi.toast` permission. Operators have it by default, and `toastapi.*` includes it.
+
+```text
+/toast task Quest completed!
+/toast goal Achievement unlocked!
+/toast challenge Boss defeated!
+```
+
+The demo disables itself on unsupported releases. The Maven library has no commands or plugin entry point.
 
 ## Supported releases
 
-Only these release versions are accepted. Future patches and prereleases are rejected rather than assigned an older adapter.
+ToastAPI 2.1 adds Minecraft **26.4** using the 26.3 adapter. Only the releases listed below are accepted. New patches, prereleases, and Minecraft snapshots require explicit support.
 
 | Minecraft | Adapter | Runtime Java minimum |
 | --- | --- | --- |
@@ -49,25 +141,31 @@ Only these release versions are accepted. Future patches and prereleases are rej
 | 26.2 | `v26_2_R1` | 25 |
 | 26.3, 26.4 | `v26_3_R1` | 25 |
 
-Minecraft 26.4 support starts with ToastAPI 2.1. The 26.4 compatibility module runs the compiled 26.3 adapter against the 26.4 server classes. Both releases use the same advancement packet format for toasts.
+Server forks may require newer Java versions. The table lists adapter coverage. See [server tests](#automated-server-and-bot-tests) for the versions tested with a bot.
 
-These are adapter targets, not a claim that every server/client combination has been tested. All listed adapters are built and packaged, including 1.19–1.19.3, which closes the previous gap. Server forks may require a newer Java version than the minimum shown.
+<details>
+<summary>Paper mappings and version detection</summary>
 
-Version detection accepts Spigot's `-R0.1-SNAPSHOT` suffix and Paper's newer `.build.<number>-<channel>` / `.local-SNAPSHOT` suffixes. Minecraft prereleases and snapshots remain unsupported.
+Use a conventional Bukkit plugin with `plugin.yml`. For Minecraft through 1.21.11, the public library uses Spigot mappings. [Paper](https://docs.papermc.io/paper/dev/userdev/) remaps these plugins on 1.20.5–1.21.11. If your plugin supports releases before 26.1, do not mark it as Mojang-mapped. Minecraft 26.x ships unobfuscated and requires no remapping.
 
-The public library is intended for a conventional Bukkit plugin with `plugin.yml`. Its adapters through 1.21.11 use **Spigot mappings**; Paper 1.20.5–1.21.11 remaps those Bukkit plugins when loading them. Minecraft 26.x ships unobfuscated, so its adapters use the native names and skip remapping. See [Paper's mapping documentation](https://docs.papermc.io/paper/dev/userdev/).
+Version detection recognizes Spigot’s `-R0.1-SNAPSHOT` and Paper’s `.build.<number>-<channel>` and `.local-SNAPSHOT` build suffixes. Native Mojang-mapped hosts on older releases and Folia are outside this integration’s coverage.
 
-For a host plugin that also supports releases before 26.1, do not mark the host as Mojang-mapped when embedding this public jar. The internal `NMS/DistributionMojangMapped` artifact is not a complete public library. Native Mojang-mapped hosts on older releases and Folia are not covered by this integration. Future 26.x releases and snapshots are rejected until an adapter has been checked and explicitly added.
+</details>
+
+## Metrics
+
+`ToastAPI.initialize(this)` starts a shared bStats reporter for the ToastsAPI dashboard (ID `35472`). Server owners can disable reporting with `enabled: false` in `plugins/bStats/config.yml`.
+
+The first plugin to initialize owns the reporter. The version chart shows that plugin’s version. When it shuts down, the next initialization can take over. The demo also initializes metrics on enable.
 
 ## Build
 
-Requirements:
+**For contributors.** If you’re adding ToastAPI to a plugin, the [Maven dependency](#embed-the-library) is enough to get started. Building this repository requires Maven 3.9+, JDK 25+ running Maven, and local Spigot BuildTools outputs for all 25 server targets.
 
-- Maven 3.9 or newer.
-- JDK 25 or newer **running Maven** (`mvn -version` shows the selected JDK). Shared library classes and the test plugin target Java 8. The 1.15/1.16 adapters target Java 8, 1.17 targets Java 16, 1.18–1.20.4 target Java 17, and newer adapters target Java 21, including the 26.x adapters. Keeping their bytecode at Java 21 lets older supported Paper remappers read the combined jar. The 26.x adapters still require a Java 25 server at runtime.
-- Local Spigot BuildTools outputs for **1.15.2, 1.16.1, 1.16.3, 1.16.5, 1.17.1, 1.18.1, 1.18.2, 1.19.2, 1.19.3, 1.19.4, 1.20.1, 1.20.2, 1.20.4, 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3, and 26.4**. The full Spigot server jars cannot be downloaded from a public Maven repository.
+<details>
+<summary><strong>Prepare the Spigot dependencies for a source build</strong></summary>
 
-Run [Spigot BuildTools](https://www.spigotmc.org/wiki/buildtools/) with Java 8 for 1.15/1.16, Java 16 for 1.17.1, Java 17 for 1.18–1.20.4, Java 21 for 1.20.6 and 1.21.x, and Java 25 for 26.x. The helper uses `JAVA_HOME/bin/java` when set, otherwise `java` on your PATH. It refreshes BuildTools and requests `--remapped` only for 1.17–1.21.x; 1.15/1.16 use plain versioned server jars, and 26.x is unobfuscated:
+Use [Spigot BuildTools](https://www.spigotmc.org/wiki/buildtools/) to install the full server JARs, APIs, parent POMs, and mappings locally. Select the indicated Java version before each command. The helper uses `JAVA_HOME/bin/java` if set or `java` on your PATH otherwise.
 
 ```sh
 # With Java 8 selected:
@@ -86,35 +184,35 @@ bash install_spigot_jars.sh 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.
 bash install_spigot_jars.sh 26.1.2 26.2 26.3 26.4
 ```
 
-BuildTools installs server jars, API and parent POMs, plus remapped Mojang/obfuscated jars and mapping tables for 1.17–1.21.x. The 1.15/1.16 builds do not produce separate mapping artifacts. Preserve those POMs; manually installing only a jar is insufficient. Set `TOASTS_BUILD_DIR` to change the helper's working directory (default: `~/spigot-builds`).
+The helper refreshes BuildTools and requests `--remapped` only for 1.17–1.21.x. Preserve the generated POMs and mappings. Set `TOASTS_BUILD_DIR` to change the default working directory (`~/spigot-builds`).
 
-Then, with Maven running on JDK 25 or newer:
+</details>
 
-```sh
-mvn clean verify
-```
+From the repository root, run `mvn clean verify` or select **Build JARs** in IntelliJ. Check `mvn -version` if Maven picks up the wrong JDK.
 
-`verify` runs version-selection tests, constructs and encodes/decodes real advancement packets for all three toast styles against **25 server versions across all 24 adapters**, and checks the final library and test-plugin jars, including reflective adapter discovery after relocation. The adapter tests bootstrap Minecraft registries without starting a server or opening network ports. They do not verify client rendering or every patch release in each adapter group.
+### Artifacts
 
-This command installs the library locally as `com.frengor:toastapi` for testing changes before a release.
+| Module | Output | Purpose |
+| --- | --- | --- |
+| `ToastAPI` | `ToastAPI/target/toastapi-2.1.jar` | Shadeable library with all supported adapters. No `plugin.yml`, commands, or plugin entry point. |
+| `TestPlugin` | `TestPlugin/target/toastapi-test-plugin-2.1.jar` | Standalone `/toast` test plugin that embeds and relocates the library. |
+| `NMS` | Internal adapter and distribution jars | Build inputs; do not install these in a server's plugins folder. |
 
-```sh
-mvn clean install
-```
+<details>
+<summary>Packaging, bytecode targets, and local installs</summary>
 
-The reactor version is defined as `<revision>2.1</revision>` in the root `pom.xml`. Every module inherits it through `${revision}`; dependencies between modules use `${project.version}`. For a release, also update the standalone version in `central/pom.xml`. For a temporary build version:
+The library is about **325 KiB** including all 24 adapters and bStats 3.2.1, relocated to `com.frengor.toastapi.internal.bstats`. Packaging removes internal adapter Maven metadata and redundant ZIP directories, then compresses both JARs at level 9. Packaging tests enforce a 328 KiB library budget and verify adapter discovery after relocation.
 
-```sh
-mvn -Drevision=2.2-SNAPSHOT clean install
-```
+Shared classes and the demo target Java 8. Adapters target Java 8 for 1.15–1.16, Java 16 for 1.17, Java 17 for 1.18–1.20.4, and Java 21 for later versions. This keeps the combined JAR readable by older Paper remappers. The 26.x servers still require Java 25 at runtime.
 
-The [Flatten Maven Plugin](https://www.mojohaus.org/flatten-maven-plugin/) resolves the version before packaging, so installed/published POMs contain concrete parent versions and work in other projects. Generated `.flattened-pom.xml` files are ignored by Git and removed by `mvn clean`. This follows [Maven's CI-friendly version setup](https://maven.apache.org/guides/mini/guide-maven-ci-friendly.html).
+Run `mvn clean install` to install the local library under `com.frengor:toastapi`. To test an unpublished version, use `mvn -Drevision=2.2-SNAPSHOT clean install`. The [Flatten Maven Plugin](https://www.mojohaus.org/flatten-maven-plugin/) resolves module versions before packaging. Maven Enforcer checks parent and module versions. Each adapter’s `mc-version` selects its Spigot target independently of the library version.
 
-The separate `mc-version` property in each adapter selects its Spigot compile target; it is independent of the ToastsAPI release version. Maven Enforcer checks that module versions and parent references agree. No machine-specific `toolchains.xml` is needed.
+</details>
 
-### Verify without old ToastsAPI artifacts
+<details>
+<summary>Verify with an isolated Maven repository</summary>
 
-After preparing the BuildTools prerequisites:
+After preparing the BuildTools prerequisites, run the clean build script.
 
 ```sh
 python3 scripts/verify_clean_build.py
@@ -122,7 +220,7 @@ python3 scripts/verify_clean_build.py
 
 This creates an isolated Maven repository, copies **only** the required Spigot server/mapping/parent outputs, and runs `mvn clean verify`. It copies no ToastsAPI or UAA artifacts, no Maven plugins, and no other dependency caches; public dependencies are downloaded again. The repository and its seed manifest remain available for inspection.
 
-Optional arguments:
+To specify both repositories, use the following options.
 
 ```sh
 python3 scripts/verify_clean_build.py \
@@ -130,34 +228,26 @@ python3 scripts/verify_clean_build.py \
   --repository /path/to/empty/verification-repository
 ```
 
-### Automated server and bot tests
+</details>
 
-In IntelliJ's run-configuration selector:
+## Automated server and bot tests
 
-- **Build JARs** runs the ordinary `clean verify` build and all adapter tests.
-- **Test Servers** builds and verifies the JARs, then tests Paper **1.19.4, 1.20.6, and 1.21.11**, sequentially. This is the shorter daily check across different protocol and plugin-remapping generations.
-- **Test All Servers** attempts all 25 server targets, including both 26.3 and 26.4. This is the slower release check. It **fails overall if any target fails or is unsupported**, so incomplete coverage cannot appear green.
+| IntelliJ configuration | Coverage |
+| --- | --- |
+| **Build JARs** | Runs `mvn clean verify` without launching servers. Tests version selection, toast and removal packets for all three frames across 25 server targets, and both packaged JARs. |
+| **Test Servers** | Builds the JARs and runs a bot on Paper 1.19.4, 1.20.6, and 1.21.11. |
+| **Test All Servers** | Attempts all 25 targets. Any failed or unsupported target fails the overall run. |
 
-These shared configurations live in `.run/`. Reopen the project if IntelliJ has not loaded them. They use IntelliJ's bundled Java (25+ required). The server-tests profile runs only in the final `TestPlugin` module, after the normal packaging checks. Ordinary builds never launch a server.
+The pinned [minecraft-protocol](https://github.com/PrismarineJS/node-minecraft-protocol) bot lacks protocol data for **26.2, 26.3, and 26.4**. These targets report `UNSUPPORTED` in the bot suite. Java packet tests still cover them, including the compiled 26.3 adapter running against 26.4 server classes. Check rendering, animation, and timing in a matching Minecraft client.
 
-The runner downloads official Paper builds through the [Paper downloads service](https://docs.papermc.io/misc/downloads-service/), verifies their SHA-256 checksums, and caches the selected build metadata. It prefers stable builds; if a release has only development builds (currently 1.21.5), it uses the latest published build for the disposable test server and records its channel in the report. Each test uses a fresh world, a local-only port, offline authentication, and an operator bot. It checks plugin enablement, runs `/toast` for task/goal/challenge, and asserts the received title, frame, item icon/count, toast flag, parent, completed criteria, and subsequent removal packets. Startup failures, bot timeouts/disconnects, assertion failures, and server error logs fail the run. The runner stops each server before starting the next.
+<details>
+<summary>Set up the bot and run tests from IntelliJ or Maven</summary>
 
-The bot uses a pinned [minecraft-protocol](https://github.com/PrismarineJS/node-minecraft-protocol) dependency and an included npm lockfile. **26.2, 26.3, and 26.4 currently lack protocol data** in that dependency and are reported as `UNSUPPORTED`; their Java packet tests still run. Patch-version aliases are accepted only when the protocol data explicitly records the same protocol number. A missing Paper download or Java installation is reported as a failure, not silently skipped. This matrix tests Paper; it does not claim coverage of every Spigot/fork/patch combination.
+Use Python 3.9+, Node.js 22+ with npm, and the Java versions for the target servers. The shorter suite needs Java 17 and 21 alongside JDK 25 for Maven. On macOS and Linux, the runner can download a checksum-verified Node 22.14.0 into `.test-tools/node`.
 
-Results are under `target/server-tests/<timestamp>/`:
+Set `JAVA_8_HOME`, `JAVA_16_HOME`, `JAVA_17_HOME`, `JAVA_21_HOME`, and `JAVA_25_HOME` as needed or use the local settings below. Java 25 can also come from Maven’s runtime. If IntelliJ cannot find Python, set `-DserverTests.python=/path/to/python3`.
 
-- `summary.md`: readable pass/fail table.
-- `summary.json`: exact server build and channel, server/plugin hashes, assertions, and failure details.
-- `junit.xml`: CI test results, with unsupported targets marked skipped.
-- `<version>/server.log`, `bot.log`, and `bot.json`: per-version evidence.
-
-The report survives ordinary `verify` builds; `clean` removes `target/`. Downloaded servers, local toolchains, and consent settings live in the Git-ignored `.test-tools/` directory. Delete a cached version's `servers/paper/<version>/build.json` to deliberately select a newer Paper build next time.
-
-#### First-time setup on another machine
-
-Python 3.9+, Node.js 22+ with npm, and the Java versions listed in the Build section are required. On macOS/Linux, the runner can download a checksum-verified Node 22.14.0 runtime into `.test-tools/node` if Node is absent. Java is selected from `JAVA_8_HOME`, `JAVA_16_HOME`, `JAVA_17_HOME`, `JAVA_21_HOME`, and `JAVA_25_HOME`, or the local settings below. Java 25 can also come from Maven's runtime for 26.x servers.
-
-Explicitly accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) before launching test servers. Create `.test-tools/server-tests-local.json` locally (do not commit consent or machine paths):
+Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) before launching servers. Only set `acceptEula` to `true` if you accept it. Keep the following configuration in the Git-ignored `.test-tools/server-tests-local.json`.
 
 ```json
 {
@@ -171,9 +261,7 @@ Explicitly accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) before laun
 }
 ```
 
-Only set `acceptEula` to `true` if you accept it. For the daily smoke suite, only the Java 17 and 21 server toolchains are needed, in addition to Java 25 running Maven. The runner's Python executable can be overridden with `-DserverTests.python=/path/to/python3` if IntelliJ cannot find it.
-
-Equivalent Maven commands, or values for a custom IntelliJ Maven configuration:
+Select a shared configuration from `.run/` in IntelliJ or use Maven from the repository root.
 
 ```sh
 mvn verify -Pserver-tests
@@ -181,7 +269,7 @@ mvn verify -Pserver-tests -DserverTests.versions=1.19.4,1.20.4
 mvn verify -Pserver-tests -DserverTests.versions=all
 ```
 
-To test executable Spigot or other server JARs you have prepared yourself, run the Python runner with `--server-dir /path/to/jars`; it expects filenames such as `1.19.4.jar`. These must be runnable distributions with their dependencies, not the thin Maven compile artifacts:
+For your own server builds, supply runnable distributions named by version (for example, `1.19.4.jar`).
 
 ```sh
 python3 scripts/server-tests/run.py \
@@ -189,99 +277,34 @@ python3 scripts/server-tests/run.py \
   --versions 1.19.4 --server-dir /path/to/jars
 ```
 
-Runner failure-handling tests: `python3 scripts/server-tests/test_runner.py`.
+Run `python3 scripts/server-tests/test_runner.py` to check the runner’s failure handling.
 
-**This verifies delivery and packet contents, not the rendered toast.** Use a real matching Minecraft client for visual checks of icons, formatting, animation, and timing.
+</details>
 
-## Embed the library
+<details>
+<summary>How the bot works and where to find reports</summary>
 
-Once 2.1 is published to Maven Central, add this dependency to your plugin.
+The runner downloads [Paper builds](https://docs.papermc.io/misc/downloads-service/), verifies SHA-256 checksums, and caches build metadata. It prefers stable builds and records the selected channel. Each server uses a fresh world, a local-only port, offline authentication, and an operator bot. The runner stops each server before starting the next.
 
-```xml
-<dependency>
-    <groupId>io.github.maximus-f</groupId>
-    <artifactId>toastapi</artifactId>
-    <version>2.1</version>
-</dependency>
-```
+The bot runs `/toast` for each frame and checks the title, icon, count, frame, toast flag, parent, completed criteria, and removal packets. Patch aliases require matching protocol numbers. Startup failures, missing downloads or Java runtimes, timeouts, disconnects, assertion failures, and server error logs fail the run.
 
-Shade and relocate it into your plugin. Keep your own Bukkit/Paper API dependency `provided` and replace the example destination package:
+Each run writes to `target/server-tests/<timestamp>/`.
 
-```xml
-<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-shade-plugin</artifactId>
-    <version>3.6.2</version>
-    <executions>
-        <execution>
-            <phase>package</phase>
-            <goals><goal>shade</goal></goals>
-        </execution>
-    </executions>
-    <configuration>
-        <createDependencyReducedPom>false</createDependencyReducedPom>
-        <!-- Adapters are loaded reflectively; minimization can remove them. -->
-        <minimizeJar>false</minimizeJar>
-        <artifactSet>
-            <includes><include>io.github.maximus-f:toastapi</include></includes>
-        </artifactSet>
-        <relocations>
-            <relocation>
-                <pattern>com.frengor.toastapi</pattern>
-                <shadedPattern>your.plugin.libs.toastapi</shadedPattern>
-            </relocation>
-        </relocations>
-    </configuration>
-</plugin>
-```
+- `summary.md` shows the pass/fail table.
+- `summary.json` includes server builds, hashes, assertions, and failures.
+- `junit.xml` records CI results and marks unsupported targets as skipped.
+- Each version has its own `server.log`, `bot.log`, and `bot.json`.
 
-If you shade additional libraries, extend `artifactSet` to include them too. Do not add `depend: [ToastAPI]`: your plugin contains the library. The test plugin is not a runtime dependency.
+Save reports before running `clean`. Cached servers and local settings live in `.test-tools/`. Delete a cached version’s `servers/paper/<version>/build.json` to select a newer Paper build next time.
 
-### Java usage
-
-Call `ToastAPI.initialize(this)` in your plugin's `onEnable()` on the server thread. The first host to initialize owns the reporter for the ToastsAPI bStats dashboard (service ID 35472). The reporter honors `enabled: false` in `plugins/bStats/config.yml`. Disabling the owning plugin releases the reporter; the next initialization can start it again. The default plugin-version chart describes the reporting host.
-
-Send a toast on the server thread:
-
-```java
-import com.frengor.toastapi.AdvancementFrameType;
-import com.frengor.toastapi.ToastAPI;
-import org.bukkit.Material;
-import org.bukkit.inventory.ItemStack;
-
-if (ToastAPI.isSupported()) {
-    ToastAPI.displayCustomToast(
-        player,
-        new ItemStack(Material.DIAMOND),
-        "Achievement unlocked!",
-        AdvancementFrameType.GOAL
-    );
-}
-```
-
-`isSupported()` checks whether an adapter is included for the server release. `displayCustomToast` rejects unsupported releases and invalid arguments; reflection/linkage failures are reported to the caller. ItemStack icons retain their item metadata. No `getInstance()` call is required.
-
-## Test plugin
-
-Copy **only** `TestPlugin/target/toastapi-test-plugin-2.1.jar` into a supported server's `plugins/` directory and restart it. In game:
-
-```text
-/toast task Quest completed!
-/toast goal Achievement unlocked!
-/toast challenge Boss defeated!
-```
-
-The command accepts players only. Permission `toastapi.toast` defaults to operators; `toastapi.*` includes it. No join notification is registered. The test plugin disables itself on unsupported releases.
-
-## Attribution and license
-
-The restored adapters for 1.15–1.19.3 and the adapters for 1.21.6–26.3 are adapted from UAA 2.8.2, commit [`dfbcbb4`](https://github.com/frengor/UltimateAdvancementAPI/tree/dfbcbb4c6988fe570eb63454833b65f0ea524ffa). Only the identifier, display, advancement, frame, packet and supporting utility classes are included. The restored 1.15/1.16 code is adjusted for Java 8. Version selection uses the CraftBukkit package revisions in actual Spigot jars: 1.16.2/1.16.3 use R2, and 1.16.4/1.16.5 use R3; this corrects the boundaries in that upstream version table.
-
-Derived from [UltimateAdvancementAPI](https://github.com/frengor/UltimateAdvancementAPI) by fren_gor and EscanorTargaryen, particularly its NMS wrappers and toast implementation. This project declares **LGPL-3.0-or-later** in its Maven metadata. See [LICENSE](LICENSE), [LGPL](LGPL), and [NOTICE](NOTICE); these notices are also included in the distributed library.
+</details>
 
 ## Maven Central publishing
 
-The public artifact uses `io.github.maximus-f:toastapi:2.1`. Its standalone consumer POM is in `central/pom.xml`. The Java packages stay the same. From the repository root, build with the prerequisites above and prepare a signed bundle:
+<details>
+<summary>Prepare and publish a signed release</summary>
+
+Update `<revision>` in the root `pom.xml` and the version in [central/pom.xml](central/pom.xml). The latter defines the public `io.github.maximus-f:toastapi` coordinates. Run these commands from the repository root.
 
 ```sh
 mvn clean verify
@@ -291,3 +314,11 @@ python3 central/bundle.py --signing-key YOUR_OPENPGP_FINGERPRINT
 Upload the resulting `target/*-central.zip` in the [Central Publisher Portal](https://central.sonatype.com/publishing/deployments), review validation, and publish. The release signer must have a [discoverable public key](https://central.sonatype.org/publish/requirements/gpg/).
 
 To rehearse dependency resolution before publishing, run `python3 central/bundle.py --stage /path/to/test-repository` after the build. This writes the binary, sources, Javadoc, consumer POM and checksums into a fresh version directory using Maven's repository layout.
+
+</details>
+
+## Attribution and license
+
+The restored adapters for 1.15–1.19.3 and the adapters for 1.21.6–26.3 are adapted from UAA 2.8.2, commit [`dfbcbb4`](https://github.com/frengor/UltimateAdvancementAPI/tree/dfbcbb4c6988fe570eb63454833b65f0ea524ffa). Only the identifier, display, advancement, frame, packet and supporting utility classes are included. The restored 1.15/1.16 code is adjusted for Java 8. Version selection uses the CraftBukkit package revisions in actual Spigot jars: 1.16.2/1.16.3 use R2, and 1.16.4/1.16.5 use R3; this corrects the boundaries in that upstream version table.
+
+Derived from [UltimateAdvancementAPI](https://github.com/frengor/UltimateAdvancementAPI) by fren_gor and EscanorTargaryen, particularly its NMS wrappers and toast implementation. This project declares **LGPL-3.0-or-later** in its Maven metadata. See [LICENSE](LICENSE), [LGPL](LGPL), and [NOTICE](NOTICE); these notices are also included in the distributed library.
